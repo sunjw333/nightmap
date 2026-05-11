@@ -4,18 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <title>야경맵 · 전국 야경·풍경 핫스팟</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script type="text/javascript" src="//dapi.kakao.com/v2/maps/sdk.js?appkey=c9a1968924ab9e8f268e8536115fe71c&libraries=services"></script>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
 body { font-family:'Pretendard',-apple-system,sans-serif; background:#0a0a0f; color:#e0e0e0; overflow:hidden; height:100vh; }
 #map { width:100%; height:100vh; z-index:1; }
-.leaflet-container { background:#0a0a0f; }
-.leaflet-control-zoom { margin-bottom: 80px !important; }
-.leaflet-control-zoom a { background:rgba(20,20,30,0.85)!important; color:#aaa!important; border-color:rgba(255,255,255,0.08)!important; }
-.leaflet-control-zoom a:hover { background:rgba(40,40,60,0.95)!important; color:#fff!important; }
-.leaflet-control-attribution { display:none; }
-.leaflet-pane > svg { pointer-events: none !important; }
-.leaflet-pane > svg circle { display: none !important; }
+.kakao-map-container { background:#0a0a0f; }
+/* 카카오맵 기본 UI 숨김 */
+.map_copyright, .link_kakao { display:none !important; }
 
 /* ── 헤더 ── */
 .header {
@@ -638,7 +634,6 @@ body { font-family:'Pretendard',-apple-system,sans-serif; background:#0a0a0f; co
   </div>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 let spots = [
   { lat:35.1530, lng:129.1186, name:'광안대교',       emoji:'🌉', tag:'야경',    addr:'부산광역시 수영구 광안해변로 219',           bestTime:'일몰 후 30분 ~ 자정',              difficulty:'쉬움',   parking:'가능',    photos:['🌉','🌃','✨','🌊','🏙'], votes:{up:0,down:0,mine:null}, reviews:[] },
@@ -668,52 +663,70 @@ function updateFavCount() {
 }
 updateFavCount();
 
-/* ── 지도 ── */
-const map = L.map('map', { center:[36.0,127.8], zoom:7, minZoom:6, maxZoom:17, zoomControl:true, attributionControl:false, tap:false, tapTolerance:0, doubleClickZoom:true });
-// 베이스: 다크/라이트 (레이블 없음)
-const darkBase  = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png',  {subdomains:'abcd',maxZoom:19});
-const lightBase = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {subdomains:'abcd',maxZoom:19});
+/* ── 지도 (카카오맵) ── */
+const mapContainer = document.getElementById('map');
+const mapOption = {
+  center: new kakao.maps.LatLng(36.0, 127.8),
+  level: 7
+};
+const map = new kakao.maps.Map(mapContainer, mapOption);
+map.setMinLevel(3);
+map.setMaxLevel(13);
+map.setZoomable(true);
 
-// POI 레이블: 줌 14+ 에서 CartoDB 레이블 타일 (API 키 불필요)
-const darkLabels = L.tileLayer(
-  'https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png',
-  { subdomains:'abcd', maxZoom:19, minZoom:14, opacity:0.7,
-    attribution:'© CartoDB © OSM' }
-);
-const lightLabels = L.tileLayer(
-  'https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png',
-  { subdomains:'abcd', maxZoom:19, minZoom:14, opacity:0.85,
-    attribution:'© CartoDB © OSM' }
-);
-
-// 줌 14 미만엔 CartoDB 도로명만 (구/시 단위)
-const darkLabelLow  = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png',  {subdomains:'abcd',maxZoom:13,minZoom:11,opacity:0.4});
-const lightLabelLow = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {subdomains:'abcd',maxZoom:13,minZoom:11,opacity:0.5});
-
-const darkTiles  = [darkBase,  darkLabelLow,  darkLabels];
-const lightTiles = [lightBase, lightLabelLow, lightLabels];
+// 지도 타입 컨트롤 (다크/라이트 토글 대신 카카오 제공 타입 사용)
 let isDark = true;
-darkTiles.forEach(t => t.addTo(map));
 document.getElementById('themeBtn').addEventListener('click', () => {
-  if (isDark) { darkTiles.forEach(t=>map.removeLayer(t)); lightTiles.forEach(t=>t.addTo(map)); document.getElementById('themeBtn').textContent='🌞'; document.body.style.background='#e8e8ee'; }
-  else { lightTiles.forEach(t=>map.removeLayer(t)); darkTiles.forEach(t=>t.addTo(map)); document.getElementById('themeBtn').textContent='🌓'; document.body.style.background='#0a0a0f'; }
+  if (isDark) {
+    document.getElementById('themeBtn').textContent='🌞';
+    document.body.style.background='#e8e8ee';
+  } else {
+    document.getElementById('themeBtn').textContent='🌓';
+    document.body.style.background='#0a0a0f';
+  }
   isDark = !isDark;
 });
 
-/* ── 마커 ── */
+// 카카오맵 flyTo 유사 함수
+function mapFlyTo(lat, lng, level) {
+  const moveLatLng = new kakao.maps.LatLng(lat, lng);
+  map.setCenter(moveLatLng);
+  if (level !== undefined) map.setLevel(level);
+}
+function mapFlyToBounds(swLat, swLng, neLat, neLng) {
+  const bounds = new kakao.maps.LatLngBounds(
+    new kakao.maps.LatLng(swLat, swLng),
+    new kakao.maps.LatLng(neLat, neLng)
+  );
+  map.setBounds(bounds);
+}
+
+/* ── 마커 (카카오맵) ── */
 let markerObjects = [];
 function makeMarker(s) {
-  const m = L.marker([s.lat,s.lng], { icon:L.divIcon({ html:`<div style="font-size:24px;filter:drop-shadow(0 0 6px rgba(255,200,100,0.7))">${s.emoji}</div>`, className:'', iconSize:[30,30], iconAnchor:[15,15] }) }).addTo(map);
-  m.on('click', () => selectSpot(s));
-  m._spotName = s.name;
-  return m;
+  const div = document.createElement('div');
+  div.style.cssText = 'font-size:24px;filter:drop-shadow(0 0 6px rgba(255,200,100,0.7));cursor:pointer;transform:translate(-50%,-50%)';
+  div.textContent = s.emoji;
+  div.addEventListener('click', () => selectSpot(s));
+  const customOverlay = new kakao.maps.CustomOverlay({
+    position: new kakao.maps.LatLng(s.lat, s.lng),
+    content: div,
+    yAnchor: 0.5,
+    xAnchor: 0.5
+  });
+  customOverlay.setMap(map);
+  customOverlay._spotName = s.name;
+  return customOverlay;
 }
-function rebuildMarkers() { markerObjects.forEach(({marker})=>map.removeLayer(marker)); markerObjects = spots.map(s=>({marker:makeMarker(s),spot:s})); }
+function rebuildMarkers() {
+  markerObjects.forEach(({marker}) => marker.setMap(null));
+  markerObjects = spots.map(s => ({ marker: makeMarker(s), spot: s }));
+}
 function applyFilter() {
   const activeTag = document.querySelector('.tag-btn.active')?.dataset.tag || '전체';
-  markerObjects.forEach(({marker,spot}) => {
+  markerObjects.forEach(({marker, spot}) => {
     const show = activeTag==='전체' || spot.tag===activeTag || (activeTag==='즐겨찾기' && isFav(spot.name));
-    if (show) { if (!map.hasLayer(marker)) marker.addTo(map); } else { if (map.hasLayer(marker)) map.removeLayer(marker); }
+    marker.setMap(show ? map : null);
   });
   renderList();
 }
@@ -1019,7 +1032,7 @@ function renderWeather(el, info) {
 function selectSpot(s) {
   closePanel();
   showSpotCard(s);
-  map.flyTo([s.lat,s.lng],15,{animate:true,duration:1.2});
+  mapFlyTo(s.lat, s.lng, 4);
 }
 
 /* ── 내 위치 ── */
@@ -1031,9 +1044,16 @@ myLocBtn.addEventListener('click', () => {
   navigator.geolocation.getCurrentPosition(pos=>{
     myLocBtn.classList.remove('locating'); myLocBtn.textContent='📍';
     const {latitude:lat,longitude:lng}=pos.coords;
-    if(myLocMarker) map.removeLayer(myLocMarker);
-    myLocMarker=L.marker([lat,lng],{icon:L.divIcon({html:`<div style="width:14px;height:14px;background:#60a5fa;border:2.5px solid #fff;border-radius:50%;box-shadow:0 0 0 4px rgba(96,165,250,0.25)"></div>`,className:'',iconSize:[14,14],iconAnchor:[7,7]})}).addTo(map);
-    map.flyTo([lat,lng],14,{animate:true,duration:1.0});
+    if(myLocMarker) myLocMarker.setMap(null);
+    const locContent = `<div style="width:14px;height:14px;background:#60a5fa;border:2.5px solid #fff;border-radius:50%;box-shadow:0 0 0 4px rgba(96,165,250,0.25);transform:translate(-50%,-50%)"></div>`;
+    myLocMarker = new kakao.maps.CustomOverlay({
+      position: new kakao.maps.LatLng(lat, lng),
+      content: locContent,
+      yAnchor: 0.5,
+      xAnchor: 0.5
+    });
+    myLocMarker.setMap(map);
+    mapFlyTo(lat, lng, 5);
     showToast('📍 현재 위치로 이동했어요');
   }, (err)=>{
     myLocBtn.classList.remove('locating'); myLocBtn.textContent='📍';
@@ -1043,22 +1063,25 @@ myLocBtn.addEventListener('click', () => {
   }, geoOptions);
 });
 
-/* ── 검색 ── */
+/* ── 검색 (카카오 키워드 검색) ── */
 const searchBar=document.getElementById('searchBar'), searchInput=document.getElementById('searchInput'), searchClear=document.getElementById('searchClear');
 let toastTimer=null;
 function showToast(msg,type='') { const el=document.getElementById('toast'); el.textContent=msg; el.className=`toast visible${type?' '+type:''}`; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('visible'),2800); }
-async function searchPlace(q) {
+const ps = new kakao.maps.services.Places();
+function searchPlace(q) {
   if(!q.trim()) return; searchBar.classList.add('loading'); searchInput.blur();
-  try {
-    const res=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q+' 한국')}&format=json&limit=1&countrycodes=kr&accept-language=ko`,{headers:{'Accept-Language':'ko'}});
-    const data=await res.json();
-    if(!data.length){showToast(`"${q}" 검색 결과가 없어요`,'error');return;}
-    const {lat,lon,boundingbox}=data[0];
-    if(boundingbox){map.flyToBounds([[parseFloat(boundingbox[0]),parseFloat(boundingbox[2])],[parseFloat(boundingbox[1]),parseFloat(boundingbox[3])]],{padding:[60,60],maxZoom:14,duration:1.2});}
-    else map.flyTo([parseFloat(lat),parseFloat(lon)],13,{animate:true,duration:1.2});
-    closePanel(); hideSpotCard();
-  } catch(e){showToast('검색 중 오류가 발생했어요','error');}
-  finally{searchBar.classList.remove('loading');}
+  ps.keywordSearch(q, (data, status) => {
+    searchBar.classList.remove('loading');
+    if (status === kakao.maps.services.Status.OK && data.length > 0) {
+      const place = data[0];
+      const lat = parseFloat(place.y);
+      const lng = parseFloat(place.x);
+      mapFlyTo(lat, lng, 4);
+      closePanel(); hideSpotCard();
+    } else {
+      showToast(`"${q}" 검색 결과가 없어요`, 'error');
+    }
+  }, { location: new kakao.maps.LatLng(36.0, 127.8) });
 }
 searchInput.addEventListener('keydown', e=>{ if(e.key==='Enter') searchPlace(searchInput.value); });
 searchInput.addEventListener('input', ()=>{ searchClear.classList.toggle('show',!!searchInput.value); });
@@ -1066,18 +1089,34 @@ searchClear.addEventListener('click', ()=>{ searchInput.value=''; searchClear.cl
 
 /* ── 롱프레스 → 스팟 추가 ── */
 let pendingLatLng=null, pressTimer=null;
-map.on('mousedown touchstart', e=>{
-  const latlng=e.latlng||(e.touches&&map.mouseEventToLatLng(e.touches[0]));
-  if(!latlng) return;
+kakao.maps.event.addListener(map, 'mousedown', e=>{
   clearTimeout(pressTimer);
   pressTimer=setTimeout(()=>{
-    pendingLatLng=latlng;
-    document.getElementById('addCoords').textContent=`${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`;
+    const latlng = e.latLng;
+    pendingLatLng = { lat: latlng.getLat(), lng: latlng.getLng() };
+    document.getElementById('addCoords').textContent=`${pendingLatLng.lat.toFixed(4)}, ${pendingLatLng.lng.toFixed(4)}`;
     document.getElementById('addName').value=''; document.getElementById('addAddr').value='';
     document.getElementById('addSpotOverlay').classList.add('visible');
   },700);
 });
-map.on('mouseup touchend mousemove', ()=>clearTimeout(pressTimer));
+kakao.maps.event.addListener(map, 'mouseup', ()=>clearTimeout(pressTimer));
+kakao.maps.event.addListener(map, 'drag', ()=>clearTimeout(pressTimer));
+// 모바일 터치 지원
+mapContainer.addEventListener('touchstart', e=>{
+  const touch = e.touches[0];
+  clearTimeout(pressTimer);
+  pressTimer=setTimeout(()=>{
+    const proj = map.getProjection();
+    const point = new kakao.maps.Point(touch.clientX, touch.clientY);
+    const latlng = proj.coordsFromContainerPoint(point);
+    pendingLatLng = { lat: latlng.getLat(), lng: latlng.getLng() };
+    document.getElementById('addCoords').textContent=`${pendingLatLng.lat.toFixed(4)}, ${pendingLatLng.lng.toFixed(4)}`;
+    document.getElementById('addName').value=''; document.getElementById('addAddr').value='';
+    document.getElementById('addSpotOverlay').classList.add('visible');
+  },700);
+},{passive:true});
+mapContainer.addEventListener('touchend', ()=>clearTimeout(pressTimer),{passive:true});
+mapContainer.addEventListener('touchmove', ()=>clearTimeout(pressTimer),{passive:true});
 document.getElementById('addCancelBtn').addEventListener('click', ()=>document.getElementById('addSpotOverlay').classList.remove('visible'));
 document.getElementById('addSpotOverlay').addEventListener('click', e=>{ if(e.target===document.getElementById('addSpotOverlay')) document.getElementById('addSpotOverlay').classList.remove('visible'); });
 let selectedEmoji='🌃';
@@ -1094,8 +1133,8 @@ document.getElementById('addSubmitBtn').addEventListener('click', ()=>{
   spots.push(newSpot); rebuildMarkers(); applyFilter();
   document.getElementById('addSpotOverlay').classList.remove('visible');
   showToast(`📌 ${name} 추가됐어요!`);
-  map.flyTo([newSpot.lat,newSpot.lng],15,{animate:true,duration:1.0});
-  setTimeout(()=>selectSpot(newSpot),1100);
+  mapFlyTo(newSpot.lat, newSpot.lng, 4);
+  setTimeout(()=>selectSpot(newSpot),600);
 });
 
 /* ── 리뷰 작성 ── */
@@ -1135,11 +1174,6 @@ document.getElementById('reviewSubmitBtn').addEventListener('click', () => {
   renderReviews(currentSpot);
   showToast('✅ 팁이 공유됐어요!');
 });
-
-/* ── Leaflet SVG circle 차단 ── */
-const _orig=L.Map.TouchZoom&&L.Map.TouchZoom.prototype._onTouchStart;
-if(L.Map.TouchZoom){L.Map.TouchZoom.prototype._onTouchStart=function(e){if(_orig)_orig.call(this,e);this._map.getContainer().querySelectorAll('svg circle').forEach(c=>c.remove());};}
-const s=document.createElement('style'); s.textContent='svg circle{display:none!important;}'; document.head.appendChild(s);
 
 applyFilter();
 </script>
