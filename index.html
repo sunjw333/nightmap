@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>야경맵 · 전국 야경·풍경 핫스팟</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Pretendard',-apple-system,sans-serif; background:#0a0a0f; color:#e0e0e0; overflow:hidden; height:100vh; }
+#map { width:100%; height:100vh; z-index:1; }
+.leaflet-container { background:#0a0a0f; }
+.leaflet-control-zoom { margin-bottom: 80px !important; }
+.leaflet-control-zoom a { background:rgba(20,20,30,0.85)!important; color:#aaa!important; border-color:rgba(255,255,255,0.08)!important; }
+.leaflet-control-zoom a:hover { background:rgba(40,40,60,0.95)!important; color:#fff!important; }
+.leaflet-control-attribution { display:none; }
+.leaflet-pane > svg { pointer-events: none !important; }
+.leaflet-pane > svg circle { display: none !important; }
+
+/* ── 헤더 ── */
+.header {
+  position:fixed; top:0; left:0; right:0; z-index:1000;
+  padding:14px 16px 0;
+  background:linear-gradient(180deg,rgba(10,10,15,0.95) 0%,rgba(10,10,15,0.6) 70%,transparent 100%);
+  pointer-events:none;
+  display:flex; flex-direction:column; gap:10px;
+}
+.header-top { display:flex; align-items:center; justify-content:space-between; pointer-events:auto; }
+.header-title { font-size:20px; font-weight:700; letter-spacing:-0.5px; cursor:default; display:flex; align-items:center; gap:6px; }
+.header-title .main { color:#fff; }
+.header-title .sub { color:rgba(255,255,255,0.35); font-size:12px; font-weight:400; }
+.header-btns { display:flex; gap:8px; pointer-events:auto; }
+.hbtn {
+  width:30px; height:30px; border-radius:50%;
+  background:rgba(20,20,30,0.85); backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,0.1);
+  display:flex; align-items:center; justify-content:center;
+  cursor:pointer; font-size:16px;
+  transition:background 0.2s, border-color 0.2s;
+  -webkit-tap-highlight-color:transparent;
+  position:relative;
+}
+.hbtn:hover { background:rgba(40,40,60,0.95); border-color:rgba(255,255,255,0.2); }
+.hbtn.active { background:rgba(255,180,60,0.2); border-color:rgba(255,180,60,0.5); }
+.fav-count {
+  position:absolute; top:-4px; right:-4px;
+  background:#f59e0b; color:#000; font-size:10px; font-weight:700;
+  min-width:16px; height:16px; border-radius:8px; padding:0 3px;
+  display:none; align-items:center; justify-content:center;
+}
+
+/* ── 검색바 ── */
+.search-bar { pointer-events:auto; position:relative; width:100%; }
+.search-bar input {
+  width:100%; padding:11px 40px 11px 38px;
+  background:rgba(18,18,28,0.88); backdrop-filter:blur(14px);
+  border:1px solid rgba(255,255,255,0.09); border-radius:13px;
+  color:#fff; font-size:14px; outline:none; transition:border-color 0.2s;
+}
+.search-bar input::placeholder { color:rgba(255,255,255,0.28); }
+.search-bar input:focus { border-color:rgba(120,180,255,0.4); }
+.search-icon { position:absolute; left:13px; top:50%; transform:translateY(-50%); color:rgba(255,255,255,0.3); font-size:15px; transition:opacity 0.2s; }
+.search-bar.loading .search-icon { opacity:0; }
+.search-spinner {
+  position:absolute; left:13px; top:50%; transform:translateY(-50%);
+  width:15px; height:15px;
+  border:2px solid rgba(255,255,255,0.12); border-top-color:rgba(120,180,255,0.8);
+  border-radius:50%; animation:spin 0.7s linear infinite; display:none;
+}
+.search-bar.loading .search-spinner { display:block; }
+.search-clear { position:absolute; right:12px; top:50%; transform:translateY(-50%); color:rgba(255,255,255,0.25); font-size:14px; cursor:pointer; display:none; padding:2px; -webkit-tap-highlight-color:transparent; }
+.search-clear.show { display:block; }
+@keyframes spin { to { transform:translateY(-50%) rotate(360deg); } }
+
+/* ── 태그 필터 ── */
+.tag-filters { pointer-events:auto; display:flex; gap:7px; overflow-x:auto; padding-bottom:2px; scrollbar-width:none; }
+.tag-filters::-webkit-scrollbar { display:none; }
+.tag-btn {
+  flex-shrink:0; padding:6px 14px; border-radius:20px; font-size:12px; font-weight:600;
+  background:rgba(20,20,32,0.85); backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,0.1); color:rgba(255,255,255,0.6);
+  cursor:pointer; transition:all 0.2s; white-space:nowrap; -webkit-tap-highlight-color:transparent;
+}
+.tag-btn:hover { border-color:rgba(255,255,255,0.22); color:rgba(255,255,255,0.88); }
+.tag-btn.active { background:rgba(255,255,255,0.92); color:#0a0a0f; border-color:transparent; }
+
+/* ── 토스트 ── */
+.toast {
+  position:fixed; bottom:96px; left:50%; transform:translateX(-50%) translateY(12px);
+  z-index:2000; background:rgba(18,18,28,0.94); backdrop-filter:blur(14px);
+  border:1px solid rgba(255,255,255,0.1); border-radius:12px;
+  padding:10px 18px; font-size:13px; color:rgba(255,255,255,0.85);
+  opacity:0; pointer-events:none; transition:opacity 0.25s, transform 0.25s;
+  white-space:nowrap; max-width:90vw;
+}
+.toast.visible { opacity:1; transform:translateX(-50%) translateY(0); }
+.toast.error { border-color:rgba(255,100,100,0.25); color:rgba(255,160,140,0.9); }
+
+/* ── 내 위치 버튼 ── */
+.my-loc-btn {
+  position:fixed; right:16px; bottom:100px; z-index:1000;
+  width:42px; height:42px; border-radius:50%;
+  background:rgba(14,14,22,0.92); backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,0.1);
+  display:flex; align-items:center; justify-content:center;
+  font-size:18px; cursor:pointer; box-shadow:0 2px 16px rgba(0,0,0,0.4);
+  transition:background 0.2s, border-color 0.2s, opacity 0.3s, transform 0.3s;
+  -webkit-tap-highlight-color:transparent;
+}
+.my-loc-btn:hover { background:rgba(30,30,50,0.95); border-color:rgba(255,255,255,0.2); }
+.my-loc-btn.locating { animation:pulse 1.2s ease-in-out infinite; }
+.my-loc-btn.hidden { opacity:0; pointer-events:none; transform:scale(0.85); }
+@keyframes pulse { 0%,100%{transform:scale(1)}50%{transform:scale(1.1)} }
+
+/* ── FAB ── */
+.fab {
+  position:fixed; bottom:28px; left:50%; transform:translateX(-50%);
+  z-index:1000; background:rgba(14,14,22,0.92); backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,0.1); border-radius:50px;
+  padding:12px 22px; display:flex; align-items:center; gap:8px;
+  cursor:pointer; white-space:nowrap; box-shadow:0 4px 24px rgba(0,0,0,0.5);
+  transition:opacity 0.3s, transform 0.3s; -webkit-tap-highlight-color:transparent;
+}
+.fab:hover { background:rgba(25,25,38,0.95); border-color:rgba(255,255,255,0.18); }
+.fab:active { transform:translateX(-50%) scale(0.97); }
+.fab.hidden { opacity:0; pointer-events:none; transform:translateX(-50%) translateY(16px); }
+.fab-icon { font-size:15px; }
+.fab-label { font-size:14px; font-weight:600; color:rgba(255,255,255,0.88); }
+.fab-arrow { font-size:11px; color:rgba(255,255,255,0.35); margin-left:2px; }
+
+/* ── 딤 ── */
+.dim-overlay { position:fixed; inset:0; z-index:999; background:rgba(0,0,8,0.6); opacity:0; pointer-events:none; transition:opacity 0.4s ease; }
+.dim-overlay.visible { opacity:1; pointer-events:auto; }
+
+/* ── 바텀 패널 ── */
+.bottom-panel {
+  position:fixed; left:0; right:0; bottom:0; z-index:1000; height:0;
+  background:rgba(12,12,20,0.97); backdrop-filter:blur(20px);
+  border-top:1px solid rgba(255,255,255,0.07); border-radius:18px 18px 0 0;
+  transition:height 0.44s cubic-bezier(0.32,0.72,0,1), border-radius 0.44s cubic-bezier(0.32,0.72,0,1);
+  display:flex; flex-direction:column; overflow:hidden;
+}
+.bottom-panel.is-open { height:100dvh; border-radius:0; }
+.panel-header {
+  flex-shrink:0; padding:14px 20px 12px;
+  display:flex; flex-direction:column; align-items:center; gap:10px;
+  cursor:pointer; user-select:none; -webkit-tap-highlight-color:transparent;
+}
+.handle { width:36px; height:4px; background:rgba(255,255,255,0.15); border-radius:2px; transition:background 0.2s; }
+.panel-header:hover .handle { background:rgba(255,255,255,0.35); }
+.panel-title-row { width:100%; display:flex; align-items:center; justify-content:space-between; }
+.panel-title { font-size:15px; font-weight:600; color:rgba(255,255,255,0.85); }
+.panel-close { font-size:13px; color:rgba(255,255,255,0.35); padding:4px 10px; border-radius:20px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); transition:background 0.2s; }
+.panel-close:hover { background:rgba(255,255,255,0.1); }
+.panel-content { flex:1; overflow-y:auto; padding:4px 20px 40px; overscroll-behavior:contain; }
+.panel-content::-webkit-scrollbar { width:3px; }
+.panel-content::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.1); border-radius:2px; }
+.panel-empty { text-align:center; padding:40px 20px; color:rgba(255,255,255,0.3); font-size:14px; }
+.panel-empty-icon { font-size:32px; margin-bottom:10px; }
+.spot-list { list-style:none; display:flex; flex-direction:column; gap:8px; }
+.spot-list li { display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:12px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.05); cursor:pointer; transition:background 0.2s; }
+.spot-list li:hover { background:rgba(255,255,255,0.08); }
+.spot-rank { font-size:13px; font-weight:700; color:rgba(255,180,100,0.8); min-width:22px; }
+.spot-info .name { font-size:14px; font-weight:600; color:#fff; }
+.spot-info .loc { font-size:11px; color:rgba(255,255,255,0.38); margin-top:2px; }
+.spot-info .meta { display:flex; gap:6px; margin-top:4px; align-items:center; }
+.list-tag { font-size:10px; padding:2px 7px; border-radius:5px; background:rgba(120,180,255,0.12); color:rgba(140,190,255,0.9); }
+.list-tag.드라이브 { background:rgba(100,255,180,0.1); color:rgba(100,220,160,0.9); }
+.list-tag.풍경 { background:rgba(150,255,150,0.1); color:rgba(120,210,120,0.9); }
+.list-fav { font-size:14px; margin-left:auto; opacity:0.4; transition:opacity 0.2s, transform 0.2s; }
+.spot-list li.is-fav .list-fav { opacity:1; transform:scale(1.15); }
+
+/* ── 스팟 카드 ── */
+.spot-card {
+  position:fixed; left:0; right:0; bottom:0; z-index:1001;
+  background:rgba(11,11,19,0.97); backdrop-filter:blur(24px);
+  border-top:1px solid rgba(255,255,255,0.08); border-radius:22px 22px 0 0;
+  max-height:78dvh;
+  transform:translateY(100%); transition:transform 0.38s cubic-bezier(0.32,0.72,0,1);
+  display:flex; flex-direction:column;
+  box-shadow:0 -8px 40px rgba(0,0,0,0.5);
+}
+.spot-card.visible { transform:translateY(0); }
+.spot-card.dragging { transition:none; }
+.spot-card-fixed-header {
+  flex-shrink:0;
+  background:rgba(11,11,19,0.97);
+  border-radius:22px 22px 0 0;
+  z-index:1;
+}
+.spot-card-fixed-divider {
+  height:1px; background:rgba(255,255,255,0.06); margin:0 18px 0;
+}
+.spot-card-drag-zone { padding-bottom:6px; cursor:grab; -webkit-tap-highlight-color:transparent; user-select:none; }
+.spot-card-handle { width:36px; height:4px; background:rgba(255,255,255,0.18); border-radius:2px; margin:14px auto 0; }
+.spot-card-top { padding:14px 18px 0; }
+.spot-card-header { display:flex; align-items:flex-start; gap:12px; margin-bottom:10px; }
+.spot-card-emoji { font-size:36px; line-height:1; flex-shrink:0; }
+.spot-card-info { flex:1; min-width:0; }
+.spot-card-name-row { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+.spot-card-name { font-size:19px; font-weight:700; color:#fff; flex:1; min-width:0; word-break:keep-all; line-height:1.3; }
+.spot-card-sub-row { display:flex; gap:5px; flex-wrap:nowrap; align-items:center; overflow:visible; }
+
+/* 배지 행 + 투표 버튼을 한 줄에 */
+.spot-card-badges {
+  display:flex; flex-direction:column; gap:5px;
+}
+.spot-card-badges-row {
+  display:flex; gap:5px; flex-wrap:wrap; align-items:center;
+}
+.spot-card-votes-row {
+  display:flex; gap:6px; align-items:center;
+}
+.card-tag { font-size:11px; padding:3px 7px; border-radius:6px; background:rgba(120,180,255,0.13); color:rgba(150,200,255,0.9); flex-shrink:0; white-space:nowrap; }
+.card-tag.드라이브 { background:rgba(100,255,180,0.1); color:rgba(100,220,160,0.9); }
+.card-tag.풍경 { background:rgba(150,255,150,0.1); color:rgba(120,210,120,0.9); }
+.card-difficulty { font-size:11px; padding:3px 7px; border-radius:6px; background:rgba(255,255,255,0.07); color:rgba(255,255,255,0.55); flex-shrink:0; white-space:nowrap; }
+.card-parking { font-size:11px; padding:3px 7px; border-radius:6px; background:rgba(255,220,80,0.1); color:rgba(240,200,70,0.9); flex-shrink:0; white-space:nowrap; }
+
+/* ── 추천/비추천 버튼 ── */
+.vote-divider {
+  display:none;
+}
+.vote-btn {
+  display:inline-flex; align-items:center; gap:3px;
+  padding:3px 8px; border-radius:20px;
+  font-size:11px; font-weight:600;
+  border:1px solid; cursor:pointer;
+  transition:all 0.17s ease;
+  -webkit-tap-highlight-color:transparent;
+  user-select:none;
+  line-height:1;
+}
+.vote-btn:active { transform:scale(0.9); }
+/* 추천 - 기본 */
+.vote-up {
+  background:rgba(80,210,130,0.06);
+  border-color:rgba(80,210,130,0.2);
+  color:rgba(80,210,130,0.6);
+}
+/* 추천 - 활성 */
+.vote-up.voted {
+  background:rgba(80,210,130,0.18);
+  border-color:rgba(80,210,130,0.55);
+  color:rgba(100,235,150,1);
+}
+/* 비추천 - 기본 */
+.vote-down {
+  background:rgba(255,80,80,0.06);
+  border-color:rgba(255,80,80,0.18);
+  color:rgba(255,80,80,0.55);
+}
+/* 비추천 - 활성 */
+.vote-down.voted {
+  background:rgba(255,80,80,0.18);
+  border-color:rgba(255,80,80,0.55);
+  color:rgba(255,110,100,1);
+}
+.vote-count { font-size:10px; opacity:0.85; }
+
+.spot-card-actions { display:flex; gap:4px; flex-shrink:0; }
+.card-action-btn {
+  width:30px; height:30px; border-radius:50%;
+  background:rgba(255,255,255,0.07); border:1px solid rgba(255,255,255,0.1);
+  display:flex; align-items:center; justify-content:center;
+  font-size:16px; cursor:pointer; transition:background 0.2s, transform 0.15s;
+  -webkit-tap-highlight-color:transparent;
+}
+.card-action-btn:hover { background:rgba(255,255,255,0.14); }
+.card-action-btn:active { transform:scale(0.9); }
+.card-action-btn.fav-active { background:rgba(255,100,100,0.2); border-color:rgba(255,100,100,0.4); }
+.spot-card-body { padding:12px 18px 24px; display:flex; flex-direction:column; gap:10px; overflow-y:auto; flex:1; overscroll-behavior:contain; }
+.spot-card-body::-webkit-scrollbar { width:3px; }
+.spot-card-body::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.1); border-radius:2px; }
+.card-addr { display:flex; align-items:flex-start; gap:8px; font-size:13px; color:rgba(255,255,255,0.5); line-height:1.6; }
+.card-addr-icon { flex-shrink:0; margin-top:1px; }
+/* ── 최적 방문 시간 ── */
+.card-best-time {
+  background:rgba(255,160,50,0.07); border:1px solid rgba(255,160,50,0.14);
+  border-radius:12px; padding:11px 14px;
+}
+.card-best-time-icon { display:none; }
+.best-time-label { font-size:11px; font-weight:600; color:rgba(255,180,80,0.7); letter-spacing:0.05em; margin-bottom:7px; }
+.best-time-track {
+  position:relative; height:28px; border-radius:8px;
+  background:linear-gradient(90deg,
+    rgba(30,20,60,0.6) 0%,
+    rgba(255,120,50,0.35) 25%,
+    rgba(255,80,30,0.2) 40%,
+    rgba(20,20,50,0.5) 55%,
+    rgba(60,80,200,0.25) 75%,
+    rgba(10,10,30,0.6) 100%);
+  display:flex; align-items:center;
+  overflow:visible;
+}
+.best-time-icons { display:flex; justify-content:space-between; width:100%; padding:0 4px; font-size:13px; pointer-events:none; }
+.best-time-bar {
+  position:absolute; top:0; height:100%; border-radius:8px;
+  background:rgba(255,200,80,0.18); border:1px solid rgba(255,200,80,0.35);
+  transition:left 0.3s, width 0.3s;
+}
+.best-time-text { font-size:12px; color:rgba(255,210,120,0.9); margin-top:6px; font-weight:500; }
+
+/* ── 전망 조건 ── */
+.card-weather {
+  background:rgba(100,160,255,0.05); border:1px solid rgba(100,160,255,0.12);
+  border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:9px;
+}
+.card-weather.cond-great { background:rgba(80,210,130,0.06); border-color:rgba(80,210,130,0.18); }
+.card-weather.cond-ok    { background:rgba(255,200,60,0.06);  border-color:rgba(255,200,60,0.18); }
+.card-weather.cond-bad   { background:rgba(255,90,90,0.06);   border-color:rgba(255,90,90,0.15); }
+.weather-header { display:flex; align-items:center; justify-content:space-between; }
+.weather-title-wrap { display:flex; align-items:center; gap:8px; }
+.weather-label { font-size:11px; font-weight:600; color:rgba(255,255,255,0.5); letter-spacing:0.05em; }
+.weather-status-pill {
+  font-size:11px; font-weight:700; padding:3px 10px; border-radius:20px;
+}
+.cond-great .weather-status-pill { background:rgba(80,210,130,0.2); color:rgba(100,240,160,1); }
+.cond-ok    .weather-status-pill { background:rgba(255,200,60,0.2);  color:rgba(255,220,80,1); }
+.cond-bad   .weather-status-pill { background:rgba(255,90,90,0.2);   color:rgba(255,130,110,1); }
+.weather-temp-badge { font-size:18px; font-weight:700; color:rgba(180,215,255,0.9); }
+.weather-gauges { display:flex; flex-direction:column; gap:6px; }
+.weather-gauge-row { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; }
+.weather-gauge-icon { font-size:12px; width:16px; text-align:center; flex-shrink:0; }
+.weather-gauge-label { font-size:10px; color:rgba(255,255,255,0.35); width:44px; flex-shrink:0; white-space:nowrap; }
+.weather-gauge-track {
+  flex:1; height:4px; border-radius:2px;
+  background:rgba(255,255,255,0.07);
+  overflow:hidden;
+}
+.weather-gauge-fill {
+  height:100%; border-radius:2px;
+  transition:width 0.5s ease;
+}
+.weather-gauge-val { font-size:10px; color:rgba(255,255,255,0.4); width:34px; text-align:right; flex-shrink:0; }
+.weather-verdict-row { font-size:11px; color:rgba(255,255,255,0.4); line-height:1.5; }
+.weather-loading { font-size:12px; color:rgba(255,255,255,0.3); padding:4px 0; }
+.card-gallery { overflow:hidden; }
+.gallery-title { font-size:11px; color:rgba(255,255,255,0.3); margin-bottom:8px; letter-spacing:0.04em; }
+.gallery-scroll { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; scrollbar-width:none; }
+.gallery-scroll::-webkit-scrollbar { display:none; }
+.gallery-thumb { flex-shrink:0; width:72px; height:72px; border-radius:10px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); display:flex; align-items:center; justify-content:center; font-size:28px; cursor:pointer; transition:transform 0.2s, border-color 0.2s; overflow:hidden; }
+.gallery-thumb:hover { transform:scale(1.05); border-color:rgba(255,255,255,0.2); }
+.gallery-thumb img { width:100%; height:100%; object-fit:cover; border-radius:9px; }
+
+
+
+/* ── 리뷰 섹션 ── */
+.card-reviews { display:flex; flex-direction:column; gap:0; }
+.reviews-header {
+  display:flex; align-items:center; justify-content:space-between;
+  margin-bottom:10px;
+}
+.reviews-title { font-size:11px; color:rgba(255,255,255,0.3); letter-spacing:0.04em; }
+.review-add-btn {
+  font-size:11px; color:rgba(120,180,255,0.8);
+  padding:3px 10px; border-radius:20px;
+  background:rgba(120,180,255,0.08); border:1px solid rgba(120,180,255,0.2);
+  cursor:pointer; transition:all 0.2s; -webkit-tap-highlight-color:transparent;
+}
+.review-add-btn:hover { background:rgba(120,180,255,0.15); }
+.review-list { display:flex; flex-direction:column; gap:8px; }
+.review-item {
+  display:flex; gap:10px; padding:10px 12px; border-radius:12px;
+  background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.06);
+}
+.review-photo {
+  flex-shrink:0; width:56px; height:56px; border-radius:9px;
+  background:rgba(255,255,255,0.07); border:1px solid rgba(255,255,255,0.09);
+  display:flex; align-items:center; justify-content:center; font-size:24px; overflow:hidden;
+}
+.review-photo img { width:100%; height:100%; object-fit:cover; border-radius:8px; }
+.review-body { flex:1; min-width:0; }
+.review-comment { font-size:12px; color:rgba(255,255,255,0.75); line-height:1.5; word-break:break-all; }
+.review-meta { display:flex; align-items:center; gap:8px; margin-top:5px; }
+.review-like-btn {
+  display:flex; align-items:center; gap:3px; font-size:11px;
+  color:rgba(255,255,255,0.3); cursor:pointer; padding:2px 7px;
+  border-radius:20px; border:1px solid rgba(255,255,255,0.08);
+  background:rgba(255,255,255,0.04); transition:all 0.15s;
+  -webkit-tap-highlight-color:transparent;
+}
+.review-like-btn:hover { background:rgba(255,100,100,0.1); border-color:rgba(255,100,100,0.2); color:rgba(255,120,120,0.7); }
+.review-like-btn.liked { background:rgba(255,100,100,0.15); border-color:rgba(255,100,100,0.35); color:rgba(255,130,120,0.9); }
+.review-like-count { font-weight:600; }
+.review-top-badge {
+  font-size:10px; color:rgba(255,200,60,0.8); background:rgba(255,200,60,0.1);
+  border:1px solid rgba(255,200,60,0.2); border-radius:5px; padding:1px 6px;
+}
+
+/* ── 리뷰 작성 폼 ── */
+.review-form-overlay {
+  position:fixed; inset:0; z-index:2100;
+  background:rgba(0,0,10,0.75); backdrop-filter:blur(8px);
+  display:flex; align-items:flex-end; justify-content:center;
+  opacity:0; pointer-events:none; transition:opacity 0.3s;
+}
+.review-form-overlay.visible { opacity:1; pointer-events:auto; }
+.review-form {
+  width:100%; max-width:520px;
+  background:rgba(14,14,24,0.99); border-top:1px solid rgba(255,255,255,0.1);
+  border-radius:22px 22px 0 0; padding:20px 20px 40px;
+  transform:translateY(40px); transition:transform 0.35s cubic-bezier(0.32,0.72,0,1);
+}
+.review-form-overlay.visible .review-form { transform:translateY(0); }
+.review-form-title { font-size:16px; font-weight:700; color:#fff; margin-bottom:16px; }
+.review-photo-upload {
+  width:100%; height:120px;
+  border:2px dashed rgba(255,255,255,0.12); border-radius:12px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:6px; cursor:pointer; margin-bottom:12px; transition:border-color 0.2s;
+  background:rgba(255,255,255,0.03); position:relative; overflow:hidden;
+}
+.review-photo-upload:hover { border-color:rgba(120,180,255,0.35); }
+.review-photo-upload input { position:absolute; inset:0; opacity:0; cursor:pointer; }
+.review-photo-upload .upload-icon { font-size:28px; }
+.review-photo-upload .upload-text { font-size:12px; color:rgba(255,255,255,0.35); }
+.review-photo-preview {
+  width:100%; height:120px; object-fit:cover;
+  border-radius:12px; margin-bottom:12px; display:none;
+}
+.review-textarea {
+  width:100%; min-height:80px; padding:10px 13px;
+  background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.1);
+  border-radius:10px; color:#fff; font-size:14px; outline:none;
+  resize:none; transition:border-color 0.2s; font-family:inherit; line-height:1.5;
+}
+.review-textarea:focus { border-color:rgba(120,180,255,0.4); }
+.review-textarea::placeholder { color:rgba(255,255,255,0.25); }
+
+/* ── 스팟 추가 폼 ── */
+.add-spot-overlay { position:fixed; inset:0; z-index:2000; background:rgba(0,0,10,0.7); backdrop-filter:blur(6px); display:flex; align-items:flex-end; justify-content:center; opacity:0; pointer-events:none; transition:opacity 0.3s; }
+.add-spot-overlay.visible { opacity:1; pointer-events:auto; }
+.add-spot-form { width:100%; max-width:520px; background:rgba(14,14,24,0.98); border-top:1px solid rgba(255,255,255,0.1); border-radius:22px 22px 0 0; padding:20px 20px 40px; transform:translateY(40px); transition:transform 0.35s cubic-bezier(0.32,0.72,0,1); }
+.add-spot-overlay.visible .add-spot-form { transform:translateY(0); }
+.add-form-title { font-size:16px; font-weight:700; color:#fff; margin-bottom:16px; display:flex; align-items:center; gap:8px; }
+.add-form-coords { font-size:12px; color:rgba(255,255,255,0.3); font-weight:400; }
+.form-row { margin-bottom:12px; }
+.form-label { font-size:12px; color:rgba(255,255,255,0.4); margin-bottom:5px; }
+.form-input { width:100%; padding:10px 13px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.1); border-radius:10px; color:#fff; font-size:14px; outline:none; transition:border-color 0.2s; }
+.form-input:focus { border-color:rgba(120,180,255,0.4); }
+.emoji-picker { display:flex; gap:8px; flex-wrap:wrap; }
+.emoji-opt { width:36px; height:36px; border-radius:8px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); display:flex; align-items:center; justify-content:center; font-size:18px; cursor:pointer; transition:all 0.15s; }
+.emoji-opt:hover { background:rgba(255,255,255,0.12); }
+.emoji-opt.selected { background:rgba(255,220,80,0.2); border-color:rgba(255,220,80,0.5); }
+.form-btns { display:flex; gap:10px; margin-top:16px; }
+.form-btn { flex:1; padding:12px; border-radius:12px; font-size:14px; font-weight:600; cursor:pointer; border:none; transition:opacity 0.2s; -webkit-tap-highlight-color:transparent; }
+.form-btn.cancel { background:rgba(255,255,255,0.08); color:rgba(255,255,255,0.7); }
+.form-btn.submit { background:rgba(120,180,255,0.9); color:#0a0a0f; }
+.form-btn:hover { opacity:0.85; }
+</style>
+</head>
+<body>
+
+<div class="header" id="header">
+  <div class="header-top">
+    <div class="header-title">
+      <span>🌃</span>
+      <span class="main">야경맵</span>
+      <span class="sub">전국 야경·풍경 핫스팟</span>
+    </div>
+    <div class="header-btns">
+      <div class="hbtn" id="favFilterBtn" title="즐겨찾기만 보기">
+        <span>♥</span>
+        <span class="fav-count" id="favCount">0</span>
+      </div>
+      <div class="hbtn" id="themeBtn" title="지도 테마 전환">🌓</div>
+    </div>
+  </div>
+  <div class="search-bar" id="searchBar">
+    <span class="search-icon">🔍</span>
+    <div class="search-spinner"></div>
+    <input type="text" id="searchInput" placeholder="장소, 지역으로 검색...">
+    <span class="search-clear" id="searchClear">✕</span>
+  </div>
+  <div class="tag-filters" id="tagFilters">
+    <button class="tag-btn active" data-tag="전체">전체</button>
+    <button class="tag-btn" data-tag="야경">🌃 야경</button>
+    <button class="tag-btn" data-tag="풍경">🌿 풍경</button>
+    <button class="tag-btn" data-tag="드라이브">🚗 드라이브</button>
+    <button class="tag-btn" data-tag="즐겨찾기">♥ 즐겨찾기</button>
+  </div>
+</div>
+
+<div id="map"></div>
+<div class="toast" id="toast"></div>
+<div class="my-loc-btn" id="myLocBtn" title="내 위치로 이동">📍</div>
+
+<!-- 스팟 카드 -->
+<div class="spot-card" id="spotCard">
+  <!-- 고정 헤더: 드래그핸들 + 이름 + 배지 -->
+  <div class="spot-card-fixed-header">
+    <div class="spot-card-drag-zone" id="spotCardDragZone">
+      <div class="spot-card-handle"></div>
+    </div>
+    <div class="spot-card-top">
+      <div class="spot-card-header">
+        <div class="spot-card-emoji" id="cardEmoji"></div>
+        <div class="spot-card-info">
+          <div class="spot-card-name-row">
+            <div class="spot-card-name" id="cardName"></div>
+            <div class="spot-card-actions">
+              <div class="card-action-btn" id="cardFavBtn" title="즐겨찾기">♡</div>
+              <div class="card-action-btn" id="cardShareBtn" title="공유">↗</div>
+              <div class="card-action-btn" id="cardCloseBtn">✕</div>
+            </div>
+          </div>
+          <div class="spot-card-sub-row">
+            <span class="card-tag" id="cardTag"></span>
+            <span class="card-difficulty" id="cardDifficulty"></span>
+            <span class="card-parking" id="cardParking"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="spot-card-fixed-divider"></div>
+  </div>
+  <!-- 스크롤 영역: 최적방문시간 + 나머지 -->
+  <div class="spot-card-body">
+    <div class="card-best-time" id="cardBestTime">
+      <div class="best-time-label">🕐 최적 방문 시간</div>
+      <div class="best-time-track">
+        <div class="best-time-bar" id="bestTimeBar"></div>
+        <div class="best-time-icons">
+          <span>🌅</span><span>🌇</span><span>🌆</span><span>🌃</span><span>🌉</span>
+        </div>
+      </div>
+      <div class="best-time-text" id="cardBestTimeText"></div>
+    </div>
+    <div class="card-addr">
+      <span class="card-addr-icon">📍</span>
+      <span id="cardAddr"></span>
+    </div>
+    <div class="card-weather" id="cardWeather">
+      <span class="weather-loading">날씨 불러오는 중...</span>
+    </div>
+    <div class="card-gallery" id="cardGallery">
+      <div class="gallery-title">📸 스팟 분위기</div>
+      <div class="gallery-scroll" id="galleryScroll"></div>
+    </div>
+    <div class="card-reviews" id="cardReviews">
+      <div class="reviews-header">
+        <span class="reviews-title">💬 유저 팁 &amp; 사진</span>
+        <span class="review-add-btn" id="reviewAddBtn">+ 팁 남기기</span>
+      </div>
+      <div class="review-list" id="reviewList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 리뷰 작성 오버레이 -->
+<div class="review-form-overlay" id="reviewFormOverlay">
+  <div class="review-form">
+    <div class="review-form-title">📝 팁 &amp; 사진 남기기</div>
+    <div class="review-photo-upload" id="reviewPhotoUpload">
+      <input type="file" accept="image/*" id="reviewPhotoInput">
+      <span class="upload-icon">📷</span>
+      <span class="upload-text">사진을 추가하세요 (선택)</span>
+    </div>
+    <img class="review-photo-preview" id="reviewPhotoPreview" alt="">
+    <textarea class="review-textarea" id="reviewTextarea" placeholder="예: 주차는 평일 저녁이 편해요 / 일몰 30분 전이 가장 예뻐요 / 겨울엔 방한 필수!"></textarea>
+    <div class="form-btns" style="margin-top:12px;">
+      <button class="form-btn cancel" id="reviewCancelBtn">취소</button>
+      <button class="form-btn submit" id="reviewSubmitBtn">팁 공유하기</button>
+    </div>
+  </div>
+</div>
+
+<!-- FAB -->
+<div class="fab" id="fab">
+  <span class="fab-icon">🔥</span>
+  <span class="fab-label">인기 야경 스팟</span>
+  <span class="fab-arrow">▲</span>
+</div>
+
+<div class="dim-overlay" id="dimOverlay"></div>
+
+<!-- 바텀 패널 -->
+<div class="bottom-panel" id="bottomPanel">
+  <div class="panel-header" id="panelHeader">
+    <div class="handle"></div>
+    <div class="panel-title-row">
+      <div class="panel-title" id="panelTitle">🔥 인기 야경 스팟</div>
+      <span class="panel-close">닫기 ✕</span>
+    </div>
+  </div>
+  <div class="panel-content">
+    <ul class="spot-list" id="spotList"></ul>
+    <div class="panel-empty" id="panelEmpty" style="display:none">
+      <div class="panel-empty-icon">🔍</div>
+      <div>조건에 맞는 스팟이 없어요</div>
+    </div>
+  </div>
+</div>
+
+<!-- 스팟 추가 오버레이 -->
+<div class="add-spot-overlay" id="addSpotOverlay">
+  <div class="add-spot-form">
+    <div class="add-form-title">
+      📌 새 스팟 추가
+      <span class="add-form-coords" id="addCoords"></span>
+    </div>
+    <div class="form-row">
+      <div class="form-label">스팟 이름</div>
+      <input class="form-input" id="addName" placeholder="예: 북한산 도봉 전망대">
+    </div>
+    <div class="form-row">
+      <div class="form-label">주소 (선택)</div>
+      <input class="form-input" id="addAddr" placeholder="예: 서울특별시 도봉구 도봉동">
+    </div>
+    <div class="form-row">
+      <div class="form-label">태그</div>
+      <select class="form-input" id="addTag" style="appearance:auto;background:rgba(255,255,255,0.06);color:#fff;">
+        <option value="야경">🌃 야경</option>
+        <option value="풍경">🌿 풍경</option>
+        <option value="드라이브">🚗 드라이브</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <div class="form-label">아이콘 이모지</div>
+      <div class="emoji-picker" id="emojiPicker">
+        <div class="emoji-opt selected" data-emoji="🌃">🌃</div>
+        <div class="emoji-opt" data-emoji="🌉">🌉</div>
+        <div class="emoji-opt" data-emoji="🌁">🌁</div>
+        <div class="emoji-opt" data-emoji="🌊">🌊</div>
+        <div class="emoji-opt" data-emoji="🏔">🏔</div>
+        <div class="emoji-opt" data-emoji="🏙">🏙</div>
+        <div class="emoji-opt" data-emoji="🚗">🚗</div>
+        <div class="emoji-opt" data-emoji="🌿">🌿</div>
+        <div class="emoji-opt" data-emoji="⛰">⛰</div>
+        <div class="emoji-opt" data-emoji="🏯">🏯</div>
+      </div>
+    </div>
+    <div class="form-btns">
+      <button class="form-btn cancel" id="addCancelBtn">취소</button>
+      <button class="form-btn submit" id="addSubmitBtn">스팟 추가하기</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let spots = [
+  { lat:35.1530, lng:129.1186, name:'광안대교',       emoji:'🌉', tag:'야경',    addr:'부산광역시 수영구 광안해변로 219',           bestTime:'일몰 후 30분 ~ 자정',              difficulty:'쉬움',   parking:'가능',    photos:['🌉','🌃','✨','🌊','🏙'], votes:{up:0,down:0,mine:null}, reviews:[] },
+  { lat:37.5512, lng:126.9882, name:'남산타워',        emoji:'🏔', tag:'야경',    addr:'서울특별시 용산구 남산공원길 105',           bestTime:'일몰 직후 ~ 22시',                 difficulty:'보통',   parking:'가능',    photos:['🏔','🌃','❤️','✨','🌆'], votes:{up:0,down:0,mine:null}, reviews:[] },
+  { lat:35.1631, lng:129.1368, name:'해운대 달맞이길', emoji:'🌊', tag:'풍경',    addr:'부산광역시 해운대구 달맞이길 62번길',       bestTime:'새벽 5시 일출 or 일몰 무렵',        difficulty:'쉬움',   parking:'가능',    photos:['🌊','🌅','🌙','🐚','🏖'], votes:{up:0,down:0,mine:null}, reviews:[] },
+  { lat:37.5790, lng:126.9694, name:'인왕산 하늘공원', emoji:'🌁', tag:'야경',    addr:'서울특별시 종로구 청운동 산 1-1',           bestTime:'해가 진 직후 30분',                difficulty:'어려움', parking:'불가',    photos:['🌁','🏙','🌃','⛰','🌉'], votes:{up:0,down:0,mine:null}, reviews:[] },
+  { lat:37.5702, lng:126.9794, name:'청계천 광통교',   emoji:'🌃', tag:'야경',    addr:'서울특별시 종로구 관철동 광통교',           bestTime:'18시 ~ 23시',                      difficulty:'쉬움',   parking:'어려움',  photos:['🌃','💦','🏮','✨','🌉'], votes:{up:0,down:0,mine:null}, reviews:[] },
+  { lat:37.5326, lng:127.2015, name:'팔당댐 드라이브', emoji:'🚗', tag:'드라이브', addr:'경기도 하남시 배알미동 팔당댐로',           bestTime:'저녁 드라이브 (17~20시)',           difficulty:'쉬움',   parking:'가능',    photos:['🚗','🌊','🌄','🌉','🌿'], votes:{up:0,down:0,mine:null}, reviews:[] },
+  { lat:33.3617, lng:126.5292, name:'한라산 백록담',   emoji:'🌿', tag:'풍경',    addr:'제주특별자치도 서귀포시 토평동 산 15-1',  bestTime:'일출 직후 (성판악 출발 새벽 4시)', difficulty:'어려움', parking:'가능',    photos:['🌿','⛰','🌄','❄️','☁️'], votes:{up:0,down:0,mine:null}, reviews:[] },
+  { lat:37.5197, lng:126.9401, name:'63빌딩 전망대',   emoji:'🏙', tag:'야경',    addr:'서울특별시 영등포구 63로 50',               bestTime:'일몰 1시간 전 ~ 야간 9시',         difficulty:'쉬움',   parking:'가능',    photos:['🏙','🌃','🌉','✨','🌆'], votes:{up:0,down:0,mine:null}, reviews:[] },
+];
+
+/* ── 즐겨찾기 ── */
+let favorites = JSON.parse(localStorage.getItem('nightmap_favs') || '[]');
+function saveFavs() { localStorage.setItem('nightmap_favs', JSON.stringify(favorites)); }
+function isFav(name) { return favorites.includes(name); }
+function toggleFav(name) {
+  if (isFav(name)) favorites = favorites.filter(f => f !== name);
+  else favorites.push(name);
+  saveFavs(); updateFavCount();
+}
+function updateFavCount() {
+  const cnt = favorites.length;
+  const el = document.getElementById('favCount');
+  el.textContent = cnt;
+  el.style.display = cnt > 0 ? 'flex' : 'none';
+}
+updateFavCount();
+
+/* ── 지도 ── */
+const map = L.map('map', { center:[36.0,127.8], zoom:7, minZoom:6, maxZoom:17, zoomControl:true, attributionControl:false, tap:false, tapTolerance:0, doubleClickZoom:true });
+// 베이스: 다크/라이트 (레이블 없음)
+const darkBase  = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png',  {subdomains:'abcd',maxZoom:19});
+const lightBase = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {subdomains:'abcd',maxZoom:19});
+
+// POI 레이블: 줌 14+ 에서 CartoDB 레이블 타일 (API 키 불필요)
+const darkLabels = L.tileLayer(
+  'https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png',
+  { subdomains:'abcd', maxZoom:19, minZoom:14, opacity:0.7,
+    attribution:'© CartoDB © OSM' }
+);
+const lightLabels = L.tileLayer(
+  'https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png',
+  { subdomains:'abcd', maxZoom:19, minZoom:14, opacity:0.85,
+    attribution:'© CartoDB © OSM' }
+);
+
+// 줌 14 미만엔 CartoDB 도로명만 (구/시 단위)
+const darkLabelLow  = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png',  {subdomains:'abcd',maxZoom:13,minZoom:11,opacity:0.4});
+const lightLabelLow = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {subdomains:'abcd',maxZoom:13,minZoom:11,opacity:0.5});
+
+const darkTiles  = [darkBase,  darkLabelLow,  darkLabels];
+const lightTiles = [lightBase, lightLabelLow, lightLabels];
+let isDark = true;
+darkTiles.forEach(t => t.addTo(map));
+document.getElementById('themeBtn').addEventListener('click', () => {
+  if (isDark) { darkTiles.forEach(t=>map.removeLayer(t)); lightTiles.forEach(t=>t.addTo(map)); document.getElementById('themeBtn').textContent='🌞'; document.body.style.background='#e8e8ee'; }
+  else { lightTiles.forEach(t=>map.removeLayer(t)); darkTiles.forEach(t=>t.addTo(map)); document.getElementById('themeBtn').textContent='🌓'; document.body.style.background='#0a0a0f'; }
+  isDark = !isDark;
+});
+
+/* ── 마커 ── */
+let markerObjects = [];
+function makeMarker(s) {
+  const m = L.marker([s.lat,s.lng], { icon:L.divIcon({ html:`<div style="font-size:24px;filter:drop-shadow(0 0 6px rgba(255,200,100,0.7))">${s.emoji}</div>`, className:'', iconSize:[30,30], iconAnchor:[15,15] }) }).addTo(map);
+  m.on('click', () => selectSpot(s));
+  m._spotName = s.name;
+  return m;
+}
+function rebuildMarkers() { markerObjects.forEach(({marker})=>map.removeLayer(marker)); markerObjects = spots.map(s=>({marker:makeMarker(s),spot:s})); }
+function applyFilter() {
+  const activeTag = document.querySelector('.tag-btn.active')?.dataset.tag || '전체';
+  markerObjects.forEach(({marker,spot}) => {
+    const show = activeTag==='전체' || spot.tag===activeTag || (activeTag==='즐겨찾기' && isFav(spot.name));
+    if (show) { if (!map.hasLayer(marker)) marker.addTo(map); } else { if (map.hasLayer(marker)) map.removeLayer(marker); }
+  });
+  renderList();
+}
+rebuildMarkers();
+
+/* ── 태그 필터 ── */
+document.getElementById('tagFilters').addEventListener('click', e => {
+  const btn = e.target.closest('.tag-btn'); if (!btn) return;
+  document.querySelectorAll('.tag-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active'); applyFilter();
+});
+document.getElementById('favFilterBtn').addEventListener('click', () => {
+  const favBtn = document.querySelector('.tag-btn[data-tag="즐겨찾기"]');
+  const isActive = favBtn.classList.contains('active');
+  document.querySelectorAll('.tag-btn').forEach(b=>b.classList.remove('active'));
+  if (!isActive) favBtn.classList.add('active');
+  else document.querySelector('.tag-btn[data-tag="전체"]').classList.add('active');
+  document.getElementById('favFilterBtn').classList.toggle('active', !isActive);
+  applyFilter();
+});
+
+/* ── 목록 렌더링 ── */
+function renderList() {
+  const activeTag = document.querySelector('.tag-btn.active')?.dataset.tag || '전체';
+  const filtered = spots.filter(s => activeTag==='전체' || s.tag===activeTag || (activeTag==='즐겨찾기' && isFav(s.name)));
+  const list = document.getElementById('spotList');
+  const empty = document.getElementById('panelEmpty');
+  list.innerHTML = '';
+  if (!filtered.length) { empty.style.display='block'; return; }
+  empty.style.display = 'none';
+  document.getElementById('panelTitle').textContent = activeTag==='전체' ? '🔥 인기 야경 스팟' : activeTag==='즐겨찾기' ? '♥ 즐겨찾기 스팟' : `${filtered[0]?.emoji||''} ${activeTag} 스팟`;
+  filtered.forEach((s,i) => {
+    const li = document.createElement('li');
+    li.className = isFav(s.name) ? 'is-fav' : '';
+    li.innerHTML = `
+      <span class="spot-rank">#${i+1}</span>
+      <div class="spot-info">
+        <div class="name">${s.emoji} ${s.name}</div>
+        <div class="loc">${s.addr}</div>
+        <div class="meta">
+          <span class="list-tag ${s.tag}">${s.tag}</span>
+          ${s.difficulty ? `<span style="font-size:10px;color:rgba(255,255,255,0.3)">${s.difficulty==='쉬움'?'🟢':s.difficulty==='보통'?'🟡':'🔴'} ${s.difficulty}</span>` : ''}
+        </div>
+      </div>
+      <span class="list-fav">♥</span>
+    `;
+    li.addEventListener('click', () => selectSpot(s));
+    list.appendChild(li);
+  });
+}
+renderList();
+
+/* ── 패널 토글 ── */
+const fab=document.getElementById('fab'), panel=document.getElementById('bottomPanel'), panelHeader=document.getElementById('panelHeader'), dim=document.getElementById('dimOverlay'), myLocBtn=document.getElementById('myLocBtn');
+function openPanel()  { renderList(); panel.classList.add('is-open'); dim.classList.add('visible'); fab.classList.add('hidden'); myLocBtn.classList.add('hidden'); hideSpotCard(); }
+function closePanel() { panel.classList.remove('is-open'); dim.classList.remove('visible'); fab.classList.remove('hidden'); myLocBtn.classList.remove('hidden'); }
+fab.addEventListener('click', openPanel);
+panelHeader.addEventListener('click', closePanel);
+dim.addEventListener('click', closePanel);
+let touchStartY=0;
+panelHeader.addEventListener('touchstart', e=>{ touchStartY=e.touches[0].clientY; },{passive:true});
+panelHeader.addEventListener('touchend', e=>{ if(e.changedTouches[0].clientY-touchStartY>55) closePanel(); },{passive:true});
+
+/* ── 스팟 카드 ── */
+const spotCard = document.getElementById('spotCard');
+let currentSpot = null;
+
+function showSpotCard(s) {
+  currentSpot = s;
+  document.getElementById('cardEmoji').textContent  = s.emoji;
+  document.getElementById('cardName').textContent   = s.name;
+  document.getElementById('cardTag').textContent    = s.tag;
+  document.getElementById('cardTag').className      = `card-tag ${s.tag}`;
+  document.getElementById('cardAddr').textContent   = s.addr;
+  document.getElementById('cardDifficulty').textContent = s.difficulty ? `${s.difficulty==='쉬움'?'🟢':s.difficulty==='보통'?'🟡':'🔴'} ${s.difficulty}` : '';
+  document.getElementById('cardParking').textContent    = s.parking ? `🅿 ${s.parking}` : '';
+  // 최적 방문 시간 렌더
+  const btEl = document.getElementById('cardBestTime');
+  const btText = document.getElementById('cardBestTimeText');
+  const btBar = document.getElementById('bestTimeBar');
+  if (s.bestTime) {
+    btText.textContent = s.bestTime;
+    // 시간대 파싱으로 바 위치 계산 (0%=오후5시, 100%=자정)
+    const t = s.bestTime;
+    let left = 0, width = 50;
+    if (t.includes('일출') || t.includes('새벽')) { left=0; width=20; }
+    else if (t.includes('일몰 직후') || t.includes('일몰 후 30')) { left=35; width=25; }
+    else if (t.includes('일몰 1시간') || t.includes('일몰 무렵')) { left=25; width=30; }
+    else if (t.includes('저녁') || t.includes('17') || t.includes('18')) { left=20; width=30; }
+    else if (t.includes('야간') || t.includes('21') || t.includes('22') || t.includes('23')) { left=55; width=35; }
+    else if (t.includes('자정')) { left=60; width=38; }
+    else { left=30; width=40; }
+    btBar.style.left = left + '%';
+    btBar.style.width = width + '%';
+    btEl.style.display = 'block';
+  } else {
+    btEl.style.display = 'none';
+  }
+  const favBtn = document.getElementById('cardFavBtn');
+  favBtn.textContent = isFav(s.name) ? '♥' : '♡';
+  favBtn.className   = `card-action-btn${isFav(s.name)?' fav-active':''}`;
+  // 갤러리
+  const scroll = document.getElementById('galleryScroll');
+  scroll.innerHTML = '';
+  if (s.photos?.length) {
+    s.photos.forEach(p => { const d=document.createElement('div'); d.className='gallery-thumb'; d.textContent=p; scroll.appendChild(d); });
+    document.getElementById('cardGallery').style.display = 'block';
+  } else { document.getElementById('cardGallery').style.display = 'none'; }
+  // 리뷰
+  renderReviews(s);
+  fetchWeather(s.lat, s.lng);
+  spotCard.classList.add('visible');
+  fab.classList.add('hidden');
+  myLocBtn.classList.add('hidden');
+}
+
+function renderReviews(s) {
+  if (!s.reviews) s.reviews = [];
+  const list = document.getElementById('reviewList');
+  list.innerHTML = '';
+  const sorted = s.reviews.slice().sort((a,b)=>b.likes-a.likes);
+  sorted.forEach((r, idx) => {
+    const item = document.createElement('div'); item.className='review-item';
+    const photoDiv = document.createElement('div'); photoDiv.className='review-photo';
+    if (r.photo) { const img=document.createElement('img'); img.src=r.photo; photoDiv.appendChild(img); }
+    else { photoDiv.textContent = r.photoEmoji || '📷'; }
+    const body = document.createElement('div'); body.className='review-body';
+    const comment = document.createElement('div'); comment.className='review-comment'; comment.textContent=r.comment;
+    const meta = document.createElement('div'); meta.className='review-meta';
+    const likeBtn = document.createElement('div');
+    likeBtn.className=`review-like-btn${r.liked?' liked':''}`;
+    likeBtn.innerHTML=`❤️ <span class="review-like-count">${r.likes}</span>`;
+    likeBtn.addEventListener('click', () => {
+      if (r.liked) { r.likes--; r.liked=false; } else { r.likes++; r.liked=true; }
+      renderReviews(s);
+    });
+    meta.appendChild(likeBtn);
+    if (idx===0 && sorted.length>1) { const badge=document.createElement('span'); badge.className='review-top-badge'; badge.textContent='👑 베스트'; meta.appendChild(badge); }
+    body.appendChild(comment); body.appendChild(meta);
+    item.appendChild(photoDiv); item.appendChild(body);
+    list.appendChild(item);
+  });
+  if (!sorted.length) { list.innerHTML='<div style="font-size:12px;color:rgba(255,255,255,0.25);padding:8px 0;">아직 팁이 없어요. 첫 번째로 공유해보세요!</div>'; }
+}
+
+function hideSpotCard() { spotCard.classList.remove('visible'); fab.classList.remove('hidden'); myLocBtn.classList.remove('hidden'); currentSpot=null; }
+document.getElementById('cardCloseBtn').addEventListener('click', hideSpotCard);
+
+/* 드래그로 닫기 */
+(function() {
+  const dragZone=document.getElementById('spotCardDragZone');
+  let startY=0, startTime=0, isDragging=false;
+  function onStart(y) { if(!spotCard.classList.contains('visible')) return; startY=y; startTime=Date.now(); isDragging=true; spotCard.classList.add('dragging'); }
+  function onMove(y)  { if(!isDragging) return; const dy=Math.max(0,y-startY); spotCard.style.transform=`translateY(${dy}px)`; }
+  function onEnd(y)   { if(!isDragging) return; isDragging=false; spotCard.classList.remove('dragging'); const dy=y-startY, vel=dy/(Date.now()-startTime); if(dy>80||vel>0.4){spotCard.style.transform='';hideSpotCard();}else{spotCard.style.transform='';spotCard.classList.add('visible');} }
+  dragZone.addEventListener('touchstart', e=>onStart(e.touches[0].clientY),{passive:true});
+  dragZone.addEventListener('touchmove',  e=>onMove(e.touches[0].clientY),{passive:true});
+  dragZone.addEventListener('touchend',   e=>onEnd(e.changedTouches[0].clientY),{passive:true});
+  dragZone.addEventListener('mousedown',  e=>onStart(e.clientY));
+  window.addEventListener('mousemove',    e=>{ if(isDragging) onMove(e.clientY); });
+  window.addEventListener('mouseup',      e=>{ if(isDragging) onEnd(e.clientY); });
+})();
+
+document.getElementById('cardFavBtn').addEventListener('click', () => {
+  if (!currentSpot) return;
+  toggleFav(currentSpot.name);
+  const favBtn=document.getElementById('cardFavBtn');
+  favBtn.textContent=isFav(currentSpot.name)?'♥':'♡';
+  favBtn.className=`card-action-btn${isFav(currentSpot.name)?' fav-active':''}`;
+  renderList();
+  showToast(isFav(currentSpot.name)?`♥ ${currentSpot.name} 즐겨찾기 추가`:`${currentSpot.name} 즐겨찾기 해제`);
+});
+document.getElementById('cardShareBtn').addEventListener('click', () => {
+  if (!currentSpot) return;
+  const text=`${currentSpot.emoji} ${currentSpot.name}\n📍 ${currentSpot.addr}\n🗺 https://maps.google.com/?q=${currentSpot.lat},${currentSpot.lng}`;
+  if (navigator.share) navigator.share({title:currentSpot.name,text});
+  else navigator.clipboard.writeText(text).then(()=>showToast('📋 클립보드에 복사됐어요'));
+});
+
+/* ── 날씨 (전망 조건 특화) ── */
+const weatherCache={};
+const WMO={0:'☀️ 맑음',1:'🌤 대체로 맑음',2:'⛅ 구름 조금',3:'☁️ 흐림',45:'🌫 안개',48:'🌫 짙은 안개',51:'🌦 이슬비',53:'🌦 이슬비',55:'🌧 이슬비',61:'🌧 가벼운 비',63:'🌧 비',65:'🌧 강한 비',71:'🌨 가벼운 눈',73:'❄️ 눈',75:'❄️ 강한 눈',80:'🌦 소나기',81:'🌧 소나기',82:'⛈ 강한 소나기',95:'⛈ 뇌우',96:'⛈ 우박 뇌우'};
+
+function calcViewScore(info) {
+  // 점수: 0~5 (야경·전망 최적 조건 기준)
+  let score = 5;
+  // 날씨코드 패널티
+  if ([45,48].includes(info.code)) score -= 4;           // 안개 — 치명적
+  else if ([51,53,55,61,63,65,71,73,75,80,81,82,95,96].includes(info.code)) score -= 3; // 강수
+  else if (info.code === 3) score -= 2;                  // 흐림
+  else if (info.code === 2) score -= 1;                  // 구름 조금
+  // 구름량 패널티
+  if (info.cloud != null) {
+    if (info.cloud >= 80) score -= 2;
+    else if (info.cloud >= 50) score -= 1;
+  }
+  // 가시거리 패널티
+  if (info.vis != null) {
+    if (info.vis < 2)  score -= 2;
+    else if (info.vis < 5) score -= 1;
+  }
+  // 강풍 패널티 (체감 불쾌, 카메라 흔들림)
+  if (info.wind >= 40) score -= 1;
+  return Math.max(0, Math.min(5, score));
+}
+
+function getVerdict(score, info) {
+  const wLabel = (WMO[info.code]||'').replace(/^[^\s]+\s/, '');
+  if (score >= 4) {
+    const reasons = [];
+    if (info.cloud != null && info.cloud < 30) reasons.push('구름 적음');
+    if (info.vis != null && info.vis >= 10) reasons.push(`가시거리 ${info.vis}km`);
+    if (info.wind < 15) reasons.push('바람 잔잔');
+    return `✅ 야경·전망 보기 좋은 날씨예요${reasons.length ? ' · ' + reasons.join(' · ') : ''}`;
+  } else if (score >= 2) {
+    const warnings = [];
+    if (info.cloud != null && info.cloud >= 50) warnings.push(`구름 ${info.cloud}%`);
+    if (info.vis != null && info.vis < 5) warnings.push(`가시거리 ${info.vis}km`);
+    if (info.wind >= 25) warnings.push(`강풍 ${info.wind}km/h`);
+    return `🟡 ${wLabel || '날씨 보통'}${warnings.length ? ' · ' + warnings.join(' · ') : ' — 전망이 다소 흐릴 수 있어요'}`;
+  } else {
+    if ([45,48].includes(info.code)) return '❌ 안개로 전망이 어려워요. 방문을 미루는 게 좋아요';
+    if (info.vis != null && info.vis < 2) return '❌ 가시거리가 너무 낮아요. 야경이 제대로 안 보일 수 있어요';
+    return `❌ ${wLabel || '악천후'}로 전망이 좋지 않아요`;
+  }
+}
+
+async function fetchWeather(lat,lng) {
+  const key=`${lat.toFixed(2)}_${lng.toFixed(2)}`, el=document.getElementById('cardWeather');
+  el.className='card-weather';
+  el.innerHTML='<span class="weather-loading">조망 조건 확인 중...</span>';
+  if(weatherCache[key]){renderWeather(el,weatherCache[key]);return;}
+  try {
+    const res=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weathercode,windspeed_10m,visibility,cloudcover&timezone=Asia%2FSeoul`);
+    const d=await res.json(), cur=d.current;
+    const info={
+      code: cur.weathercode,
+      temp: Math.round(cur.temperature_2m),
+      wind: Math.round(cur.windspeed_10m),
+      vis:  cur.visibility != null ? Math.round(cur.visibility/1000) : null,
+      cloud: cur.cloudcover != null ? Math.round(cur.cloudcover) : null,
+    };
+    weatherCache[key]=info; renderWeather(el,info);
+  } catch(e){ el.innerHTML='<span class="weather-loading">날씨 정보를 불러올 수 없어요</span>'; }
+}
+
+function renderWeather(el, info) {
+  const score = calcViewScore(info);
+  const condClass = score >= 4 ? 'cond-great' : score >= 2 ? 'cond-ok' : 'cond-bad';
+  const statusLabel = score >= 4 ? '최적' : score >= 2 ? '보통' : '비추';
+  el.className = `card-weather ${condClass}`;
+  const verdict = getVerdict(score, info);
+  const wEmoji = (WMO[info.code]||'🌡').split(' ')[0];
+
+  // 게이지 계산
+  const visVal   = info.vis   != null ? Math.min(info.vis, 20)   : null;
+  const cloudVal = info.cloud != null ? info.cloud                : null;
+  const windVal  = Math.min(info.wind, 60);
+
+  // 가시거리: 높을수록 좋음 → 초록
+  const visColor   = !visVal   ? '#555' : visVal >= 10 ? '#4ade80' : visVal >= 5 ? '#facc15' : '#f87171';
+  const visPct     = visVal    != null ? (visVal/20*100) : 0;
+  // 구름: 낮을수록 좋음 → 역수
+  const cloudColor = cloudVal  == null ? '#555' : cloudVal < 30 ? '#4ade80' : cloudVal < 60 ? '#facc15' : '#f87171';
+  const cloudPct   = cloudVal  != null ? ((100-cloudVal)) : 0;
+  // 바람: 낮을수록 좋음 → 역수
+  const windColor  = windVal   < 15 ? '#4ade80' : windVal < 30 ? '#facc15' : '#f87171';
+  const windPct    = Math.max(5, 100 - (windVal/60*100));
+
+  el.innerHTML = `
+    <div class="weather-header">
+      <div class="weather-title-wrap">
+        <span class="weather-label">지금 전망 조건</span>
+        <span class="weather-status-pill">${statusLabel}</span>
+      </div>
+      <span class="weather-temp-badge">${wEmoji} ${info.temp}°</span>
+    </div>
+    <div class="weather-gauges">
+      <div class="weather-gauge-row">
+        <span class="weather-gauge-icon">👁</span>
+        <span class="weather-gauge-label">가시거리</span>
+        <div class="weather-gauge-track"><div class="weather-gauge-fill" style="width:${visPct}%;background:${visColor}"></div></div>
+        <span class="weather-gauge-val">${visVal != null ? visVal+'km' : '—'}</span>
+      </div>
+      <div class="weather-gauge-row">
+        <span class="weather-gauge-icon">☁️</span>
+        <span class="weather-gauge-label">맑은 정도</span>
+        <div class="weather-gauge-track"><div class="weather-gauge-fill" style="width:${cloudPct}%;background:${cloudColor}"></div></div>
+        <span class="weather-gauge-val">${cloudVal != null ? (100-cloudVal)+'%' : '—'}</span>
+      </div>
+      <div class="weather-gauge-row">
+        <span class="weather-gauge-icon">💨</span>
+        <span class="weather-gauge-label">바람</span>
+        <div class="weather-gauge-track"><div class="weather-gauge-fill" style="width:${windPct}%;background:${windColor}"></div></div>
+        <span class="weather-gauge-val">${info.wind}km/h</span>
+      </div>
+    </div>
+    <div class="weather-verdict-row">${verdict}</div>
+  `;
+}
+
+/* ── 장소 선택 ── */
+function selectSpot(s) {
+  closePanel();
+  showSpotCard(s);
+  map.flyTo([s.lat,s.lng],15,{animate:true,duration:1.2});
+}
+
+/* ── 내 위치 ── */
+let myLocMarker=null;
+myLocBtn.addEventListener('click', () => {
+  if(!navigator.geolocation){showToast('이 브라우저는 위치 기능을 지원하지 않아요','error');return;}
+  myLocBtn.classList.add('locating'); myLocBtn.textContent='📡';
+  const geoOptions = { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 };
+  navigator.geolocation.getCurrentPosition(pos=>{
+    myLocBtn.classList.remove('locating'); myLocBtn.textContent='📍';
+    const {latitude:lat,longitude:lng}=pos.coords;
+    if(myLocMarker) map.removeLayer(myLocMarker);
+    myLocMarker=L.marker([lat,lng],{icon:L.divIcon({html:`<div style="width:14px;height:14px;background:#60a5fa;border:2.5px solid #fff;border-radius:50%;box-shadow:0 0 0 4px rgba(96,165,250,0.25)"></div>`,className:'',iconSize:[14,14],iconAnchor:[7,7]})}).addTo(map);
+    map.flyTo([lat,lng],14,{animate:true,duration:1.0});
+    showToast('📍 현재 위치로 이동했어요');
+  }, (err)=>{
+    myLocBtn.classList.remove('locating'); myLocBtn.textContent='📍';
+    if(err.code===1) showToast('위치 권한을 허용해주세요','error');
+    else if(err.code===2) showToast('위치를 찾을 수 없어요. 다시 시도해주세요','error');
+    else showToast('위치 요청 시간이 초과됐어요','error');
+  }, geoOptions);
+});
+
+/* ── 검색 ── */
+const searchBar=document.getElementById('searchBar'), searchInput=document.getElementById('searchInput'), searchClear=document.getElementById('searchClear');
+let toastTimer=null;
+function showToast(msg,type='') { const el=document.getElementById('toast'); el.textContent=msg; el.className=`toast visible${type?' '+type:''}`; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('visible'),2800); }
+async function searchPlace(q) {
+  if(!q.trim()) return; searchBar.classList.add('loading'); searchInput.blur();
+  try {
+    const res=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q+' 한국')}&format=json&limit=1&countrycodes=kr&accept-language=ko`,{headers:{'Accept-Language':'ko'}});
+    const data=await res.json();
+    if(!data.length){showToast(`"${q}" 검색 결과가 없어요`,'error');return;}
+    const {lat,lon,boundingbox}=data[0];
+    if(boundingbox){map.flyToBounds([[parseFloat(boundingbox[0]),parseFloat(boundingbox[2])],[parseFloat(boundingbox[1]),parseFloat(boundingbox[3])]],{padding:[60,60],maxZoom:14,duration:1.2});}
+    else map.flyTo([parseFloat(lat),parseFloat(lon)],13,{animate:true,duration:1.2});
+    closePanel(); hideSpotCard();
+  } catch(e){showToast('검색 중 오류가 발생했어요','error');}
+  finally{searchBar.classList.remove('loading');}
+}
+searchInput.addEventListener('keydown', e=>{ if(e.key==='Enter') searchPlace(searchInput.value); });
+searchInput.addEventListener('input', ()=>{ searchClear.classList.toggle('show',!!searchInput.value); });
+searchClear.addEventListener('click', ()=>{ searchInput.value=''; searchClear.classList.remove('show'); searchInput.focus(); });
+
+/* ── 롱프레스 → 스팟 추가 ── */
+let pendingLatLng=null, pressTimer=null;
+map.on('mousedown touchstart', e=>{
+  const latlng=e.latlng||(e.touches&&map.mouseEventToLatLng(e.touches[0]));
+  if(!latlng) return;
+  clearTimeout(pressTimer);
+  pressTimer=setTimeout(()=>{
+    pendingLatLng=latlng;
+    document.getElementById('addCoords').textContent=`${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`;
+    document.getElementById('addName').value=''; document.getElementById('addAddr').value='';
+    document.getElementById('addSpotOverlay').classList.add('visible');
+  },700);
+});
+map.on('mouseup touchend mousemove', ()=>clearTimeout(pressTimer));
+document.getElementById('addCancelBtn').addEventListener('click', ()=>document.getElementById('addSpotOverlay').classList.remove('visible'));
+document.getElementById('addSpotOverlay').addEventListener('click', e=>{ if(e.target===document.getElementById('addSpotOverlay')) document.getElementById('addSpotOverlay').classList.remove('visible'); });
+let selectedEmoji='🌃';
+document.getElementById('emojiPicker').addEventListener('click', e=>{
+  const opt=e.target.closest('.emoji-opt'); if(!opt) return;
+  document.querySelectorAll('.emoji-opt').forEach(o=>o.classList.remove('selected'));
+  opt.classList.add('selected'); selectedEmoji=opt.dataset.emoji;
+});
+document.getElementById('addSubmitBtn').addEventListener('click', ()=>{
+  const name=document.getElementById('addName').value.trim();
+  if(!name){showToast('스팟 이름을 입력해주세요','error');return;}
+  if(!pendingLatLng) return;
+  const newSpot={ lat:pendingLatLng.lat, lng:pendingLatLng.lng, name, emoji:selectedEmoji, tag:document.getElementById('addTag').value, addr:document.getElementById('addAddr').value||`위도 ${pendingLatLng.lat.toFixed(4)}, 경도 ${pendingLatLng.lng.toFixed(4)}`, bestTime:'', difficulty:'쉬움', parking:'미확인', photos:[selectedEmoji], votes:{up:0,down:0,mine:null} };
+  spots.push(newSpot); rebuildMarkers(); applyFilter();
+  document.getElementById('addSpotOverlay').classList.remove('visible');
+  showToast(`📌 ${name} 추가됐어요!`);
+  map.flyTo([newSpot.lat,newSpot.lng],15,{animate:true,duration:1.0});
+  setTimeout(()=>selectSpot(newSpot),1100);
+});
+
+/* ── 리뷰 작성 ── */
+let reviewPhotoDataUrl = null;
+document.getElementById('reviewAddBtn').addEventListener('click', () => {
+  if (!currentSpot) return;
+  reviewPhotoDataUrl = null;
+  document.getElementById('reviewTextarea').value = '';
+  document.getElementById('reviewPhotoPreview').style.display='none';
+  document.getElementById('reviewPhotoUpload').style.display='flex';
+  document.getElementById('reviewFormOverlay').classList.add('visible');
+});
+document.getElementById('reviewCancelBtn').addEventListener('click', () => {
+  document.getElementById('reviewFormOverlay').classList.remove('visible');
+});
+document.getElementById('reviewFormOverlay').addEventListener('click', e => {
+  if (e.target===document.getElementById('reviewFormOverlay')) document.getElementById('reviewFormOverlay').classList.remove('visible');
+});
+document.getElementById('reviewPhotoInput').addEventListener('change', e => {
+  const file = e.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    reviewPhotoDataUrl = ev.target.result;
+    const preview = document.getElementById('reviewPhotoPreview');
+    preview.src = reviewPhotoDataUrl; preview.style.display='block';
+    document.getElementById('reviewPhotoUpload').style.display='none';
+  };
+  reader.readAsDataURL(file);
+});
+document.getElementById('reviewSubmitBtn').addEventListener('click', () => {
+  if (!currentSpot) return;
+  const comment = document.getElementById('reviewTextarea').value.trim();
+  if (!comment && !reviewPhotoDataUrl) { showToast('사진이나 팁을 입력해주세요','error'); return; }
+  if (!currentSpot.reviews) currentSpot.reviews = [];
+  currentSpot.reviews.push({ id:Date.now(), photo:reviewPhotoDataUrl||null, photoEmoji:currentSpot.emoji, comment:comment||'', likes:0, liked:false });
+  document.getElementById('reviewFormOverlay').classList.remove('visible');
+  renderReviews(currentSpot);
+  showToast('✅ 팁이 공유됐어요!');
+});
+
+/* ── Leaflet SVG circle 차단 ── */
+const _orig=L.Map.TouchZoom&&L.Map.TouchZoom.prototype._onTouchStart;
+if(L.Map.TouchZoom){L.Map.TouchZoom.prototype._onTouchStart=function(e){if(_orig)_orig.call(this,e);this._map.getContainer().querySelectorAll('svg circle').forEach(c=>c.remove());};}
+const s=document.createElement('style'); s.textContent='svg circle{display:none!important;}'; document.head.appendChild(s);
+
+applyFilter();
+</script>
+</body>
+</html>
